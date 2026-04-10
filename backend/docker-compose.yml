@@ -1,0 +1,63 @@
+services:
+  db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: gmail_secretary
+      POSTGRES_PASSWORD: secretpassword
+      POSTGRES_DB: gmail_secretary
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gmail_secretary"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      # Environment
+      ENV: "local"
+      PORT: "8000"
+      DEBUG: "true"
+      # Database (local)
+      DATABASE_URL: postgresql+asyncpg://gmail_secretary:secretpassword@db:5432/gmail_secretary
+      # Redis (local)
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      # Session
+      SESSION_TTL_SECONDS: "3600"
+      # Google Cloud
+      GOOGLE_APPLICATION_CREDENTIALS: /app/credentials/google-service-account.json
+    volumes:
+      - ./credentials:/app/credentials:ro
+      - ./app:/app/app:ro  # Hot reload for code changes
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: >
+      sh -c "uv run alembic upgrade head && uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+
+volumes:
+  postgres_data:
+  redis_data:
